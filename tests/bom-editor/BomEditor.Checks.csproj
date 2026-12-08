@@ -6,6 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../tools/bom-editor/BomCell.cs" />
+    <Compile Include="../../tools/bom-editor/BomDocument.cs" />
     <Compile Include="../../tools/bom-editor/CsvDocument.cs" />
+    <Compile Include="../../tools/bom-editor/JsonBom.cs" />
   </ItemGroup>
 </Project>
