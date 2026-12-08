@@ -52,11 +52,18 @@ jobs:
                   | select($tag | startswith($prefix))
                   | ($tag | ltrimstr($prefix)) as $version
                   | select($version | test("^[0-9]+\\.[0-9]+\\.[0-9]+([+-][a-zA-Z0-9.+-]+)?$"))
-                  | [$tool, $version, .browser_download_url]]
+                  | [$tool, $version, .browser_download_url, (.digest // "")]]
               | if length == 1 then .[0] | @tsv else error("Expected one published tool ZIP for this tag") end
             ')
-          IFS=$'\t' read -r tool version asset_url <<< "$asset"
-          curl --fail --silent --show-error --location --retry 3 --retry-all-errors --output /dev/null "$asset_url"
+          IFS=$'\t' read -r tool version asset_url asset_digest <<< "$asset"
+          archive="$RUNNER_TEMP/release-tool.zip"
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors --output "$archive" "$asset_url"
+          checksum=$(sha256sum "$archive")
+          sha256=${checksum%% *}
+          if [[ -n "$asset_digest" && "sha256:$sha256" != "$asset_digest" ]]; then
+            echo "Published ZIP does not match the GitHub release asset digest" >&2
+            exit 1
+          fi
           git fetch --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
           tagged_manifest="refs/tags/$TAG:tools/$tool/tool.json"
           if ! git cat-file -e "$tagged_manifest" 2>/dev/null; then
@@ -64,7 +71,7 @@ jobs:
             echo "legacy=true" >> "$GITHUB_OUTPUT"
           fi
           git show "$tagged_manifest" > "$RUNNER_TEMP/release-tool.json"
-          printf 'tool=%s\nversion=%s\nasset_url=%s\n' "$tool" "$version" "$asset_url" >> "$GITHUB_OUTPUT"
+          printf 'tool=%s\nversion=%s\nasset_url=%s\nsha256=%s\n' "$tool" "$version" "$asset_url" "$sha256" >> "$GITHUB_OUTPUT"
 
       - name: Update registry on main
         shell: bash
@@ -73,6 +80,7 @@ jobs:
           TOOL: ${{ steps.release.outputs.tool }}
           VERSION: ${{ steps.release.outputs.version }}
           ASSET_URL: ${{ steps.release.outputs.asset_url }}
+          SHA256: ${{ steps.release.outputs.sha256 }}
           AUTOMATIC: ${{ inputs.automatic || false }}
           LEGACY: ${{ steps.release.outputs.legacy }}
         run: |
@@ -94,7 +102,7 @@ jobs:
             ' "$manifest" > /dev/null; then
               manifest="tools/$TOOL/tool.json"
             fi
-            npm run update-registry -- "$manifest" "$ASSET_URL"
+            npm run update-registry -- "$manifest" "$ASSET_URL" "$SHA256"
             if git diff --quiet -- registry.json; then
               exit 0
             fi

@@ -15,7 +15,7 @@ const records = initialPush
       before, after, "--", ":(glob)tools/*/tool.json").split("\0").filter(Boolean);
 
 const readManifest = (commit, path) => JSON.parse(git("show", `${commit}:${path}`));
-const builds = ["npm", "python", "cmake"];
+const builds = ["npm", "python", "cmake", "dotnet"];
 const runners = ["ubuntu-latest", "windows-latest", "macos-latest"];
 const releases = [];
 for (let i = 0; i < records.length; i += 2) {
