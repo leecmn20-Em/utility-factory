@@ -3,27 +3,16 @@ using System.Text;
 
 namespace BomEditor;
 
-internal sealed class CsvDocument(string[] headers, List<string[]> rows, string newLine, bool finalNewLine, bool hasBom)
+internal readonly record struct CsvStyle(string NewLine, bool FinalNewLine, bool HasBom)
 {
-    private static readonly UTF8Encoding Utf8 = new(false, true);
-    private static readonly byte[] Bom = Encoding.UTF8.GetPreamble();
-    private byte[]? savedBytes;
+    public static CsvStyle Default { get; } = new("\r\n", true, true);
+}
 
-    public string[] Headers { get; } = headers;
-    public List<string[]> Rows { get; } = rows;
-    public string? FilePath { get; private set; }
-
-    public static CsvDocument Create() => new(["품번", "품명", "수량", "비고"], [], "\r\n", true, true);
-
-    public static CsvDocument Open(string path)
+internal static class CsvDocument
+{
+    public static (string[] Headers, List<BomCell[]> Rows, CsvStyle Style) Read(string text, bool hasBom)
     {
-        var bytes = File.ReadAllBytes(path);
-        var hasBom = bytes.AsSpan().StartsWith(Bom);
-        string text;
-        try { text = Utf8.GetString(bytes.AsSpan(hasBom ? Bom.Length : 0)); }
-        catch (DecoderFallbackException ex) { throw new InvalidDataException("UTF-8 CSV 파일을 선택해 주세요.", ex); }
         if (text.Contains('\0')) throw new InvalidDataException("UTF-8 CSV 파일을 선택해 주세요.");
-
         var (records, newLine, finalNewLine) = ReadRecords(text, ',');
         if (records.Count == 0) throw new InvalidDataException("CSV에 열 이름을 담은 첫 행이 필요합니다.");
         var headers = records[0];
@@ -33,41 +22,16 @@ internal sealed class CsvDocument(string[] headers, List<string[]> rows, string 
                 throw new InvalidDataException($"CSV의 {index + 1}번째 레코드에 열이 {headers.Length}개 있어야 합니다.");
         }
         records.RemoveAt(0);
-        return new(headers, records, newLine, finalNewLine, hasBom)
-        {
-            FilePath = Path.GetFullPath(path),
-            savedBytes = bytes,
-        };
+        return (headers, records.ConvertAll(row => Array.ConvertAll(row, BomCell.FromText)), new(newLine, finalNewLine, hasBom));
     }
 
-    public void Save(string path, IEnumerable<string[]> editedRows)
+    public static string Write(string[] headers, IEnumerable<BomCell[]> rows, CsvStyle style)
     {
-        path = Path.GetFullPath(path);
-        var records = editedRows.Prepend(Headers).Select(row => row is [""] ? "\"\"" : string.Join(',', row.Select(Quote)));
-        var text = string.Join(newLine, records) + (finalNewLine ? newLine : "");
-        var body = Utf8.GetBytes(text);
-        byte[] bytes = hasBom ? [.. Bom, .. body] : body;
-        var temporary = Path.Combine(Path.GetDirectoryName(path)!, $".bom-editor-{Guid.NewGuid():N}.tmp");
-        try
-        {
-            File.WriteAllBytes(temporary, bytes);
-            if (string.Equals(FilePath, path, StringComparison.OrdinalIgnoreCase))
-            {
-                if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(savedBytes))
-                    throw new IOException("다른 곳에서 파일이 바뀌었습니다. 다른 이름으로 저장한 뒤 원본을 다시 열어 주세요.");
-                File.Replace(temporary, path, null);
-            }
-            else
-            {
-                File.Move(temporary, path, overwrite: true);
-            }
-        }
-        finally
-        {
-            File.Delete(temporary);
-        }
-        FilePath = path;
-        savedBytes = bytes;
+        var records = rows.Select(row => Array.ConvertAll(row, cell => cell.Text)).Prepend(headers)
+            .Select(row => row is [""] ? "\"\"" : string.Join(',', row.Select(Quote)));
+        var text = string.Join(style.NewLine, records) + (style.FinalNewLine ? style.NewLine : "");
+        if (text.Contains('\0')) throw new InvalidDataException("NUL 문자가 포함된 값은 CSV로 저장할 수 없습니다.");
+        return text;
     }
 
     public static List<string[]> Parse(string text, char delimiter) => ReadRecords(text, delimiter).Records;

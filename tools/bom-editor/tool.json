@@ -1,7 +1,7 @@
 {
   "name": "bom-editor",
-  "version": "0.1.0",
-  "description": "프로젝트 폴더의 BOM CSV를 편집하는 Windows 도구",
+  "version": "0.1.1",
+  "description": "프로젝트 폴더의 BOM CSV와 JSON을 편집하고 변환하는 Windows 도구",
   "build": "dotnet",
   "runner": "windows-latest",
   "installDirectory": ".bom-editor",

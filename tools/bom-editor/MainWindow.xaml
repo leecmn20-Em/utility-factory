@@ -67,7 +67,7 @@
                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </DockPanel>
             <TextBlock x:Name="EmptyMessage" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center"
-                       Text="폴더에서 CSV 파일을 선택하거나 새 BOM을 만드세요." Foreground="#556077"
+                       Text="폴더에서 CSV 또는 JSON 파일을 선택하거나 새 BOM을 만드세요." Foreground="#556077"
                        TextWrapping="Wrap" TextAlignment="Center" Margin="20" />
             <DataGrid x:Name="Sheet" Grid.Row="1" Visibility="Collapsed" AutoGenerateColumns="False"
                       CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False"

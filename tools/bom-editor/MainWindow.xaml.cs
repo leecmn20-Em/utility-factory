@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -13,9 +14,9 @@ namespace BomEditor;
 
 public partial class MainWindow : Window
 {
-    private readonly List<(string[][] Rows, int Revision)> undo = [];
+    private readonly List<(BomCell[][] Rows, int Revision)> undo = [];
     private ObservableCollection<Row> rows = [];
-    private CsvDocument? document;
+    private BomDocument? document;
     private string? folder;
     private bool refreshingFiles;
     private bool editingCell;
@@ -49,7 +50,7 @@ public partial class MainWindow : Window
             FolderLabel.Text = folder;
             ShowDocument(null);
             ShowFiles(files);
-            Status.Text = $"CSV 파일 {files.Length}개";
+            Status.Text = $"BOM 파일 {files.Length}개";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -57,7 +58,8 @@ public partial class MainWindow : Window
         }
     }
 
-    private static FileInfo[] ListFiles(DirectoryInfo directory) => directory.EnumerateFiles("*.csv")
+    private static FileInfo[] ListFiles(DirectoryInfo directory) => directory.EnumerateFiles()
+        .Where(file => BomDocument.FormatOf(file.Name) is not null)
         .OrderBy(file => file.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
 
     private void ShowFiles(FileInfo[]? files = null)
@@ -78,11 +80,11 @@ public partial class MainWindow : Window
         if (refreshingFiles || FileList.SelectedItem is not FileInfo file || file.FullName == document?.FilePath) return;
         try
         {
-            if (CanLeaveDocument()) ShowDocument(CsvDocument.Open(file.FullName));
+            if (CanLeaveDocument()) ShowDocument(BomDocument.Open(file.FullName));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            ShowError("CSV를 열 수 없습니다", ex);
+            ShowError("BOM 파일을 열 수 없습니다", ex);
         }
         ShowFiles();
     }
@@ -92,11 +94,11 @@ public partial class MainWindow : Window
     private void NewDocument()
     {
         if (!CanLeaveDocument()) return;
-        ShowDocument(CsvDocument.Create());
+        ShowDocument(BomDocument.Create());
         ShowFiles();
     }
 
-    private void ShowDocument(CsvDocument? opened)
+    private void ShowDocument(BomDocument? opened)
     {
         document = opened;
         undo.Clear();
@@ -122,7 +124,7 @@ public partial class MainWindow : Window
         UpdateStatus();
     }
 
-    private void FillRows(IEnumerable<string[]> values)
+    private void FillRows(IEnumerable<BomCell[]> values)
     {
         rows = new(values.Select(cells => new Row([.. cells])));
         Sheet.ItemsSource = rows;
@@ -135,38 +137,70 @@ public partial class MainWindow : Window
     {
         if (document is null || !CommitEdit()) return false;
         var path = document.FilePath;
-        var choosePath = saveAs || path is null;
-        if (choosePath)
+        if (saveAs || path is null)
         {
             var dialog = new SaveFileDialog
             {
-                Title = "BOM 저장", Filter = "CSV 파일 (*.csv)|*.csv", DefaultExt = ".csv",
-                InitialDirectory = folder ?? "", FileName = path is null ? "bom.csv" : Path.GetFileName(path),
+                Title = "BOM 저장", Filter = "CSV 파일 (*.csv)|*.csv|JSON 파일 (*.json)|*.json",
+                FilterIndex = document.Format == BomFormat.Json ? 2 : 1,
+                AddExtension = false, OverwritePrompt = false,
+                InitialDirectory = folder ?? "", FileName = path is null ? "bom" : Path.GetFileName(path),
             };
             if (dialog.ShowDialog(this) != true) return false;
-            path = dialog.FileName;
-            if (!string.Equals(Path.GetExtension(path), ".csv", StringComparison.OrdinalIgnoreCase))
+            var format = dialog.FilterIndex == 2 ? BomFormat.Json : BomFormat.Csv;
+            path = WithFormat(dialog.FileName, format);
+            if (File.Exists(path) && MessageBox.Show(this, $"'{Path.GetFileName(path)}' 파일을 덮어쓸까요?", "파일 바꾸기",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return false;
+
+            var notice = (document.Format, format) switch
             {
-                ShowError("CSV를 저장할 수 없습니다", new InvalidDataException("파일 이름을 .csv로 끝내 주세요."));
-                return false;
-            }
+                (BomFormat.Json, BomFormat.Csv) when rows.Any(row => row.Values.Any(cell => cell.Kind != JsonValueKind.String))
+                    => "CSV로 저장하면 값은 텍스트가 되고, null과 누락된 필드는 빈 셀이 됩니다. 계속할까요?",
+                (BomFormat.Csv, BomFormat.Json) when rows.Count == 0
+                    => "행이 없는 JSON 배열에는 열 이름이 저장되지 않습니다. 계속할까요?",
+                _ => null,
+            };
+            if (notice is not null && MessageBox.Show(this, notice, "파일 형식 변환", MessageBoxButton.YesNo,
+                MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return false;
         }
         else if (!IsDirty) return true;
 
+        return SaveToPath(path);
+    }
+
+    private static string WithFormat(string path, BomFormat format)
+    {
+        var enteredFormat = BomDocument.FormatOf(path);
+        var extension = format == BomFormat.Json ? ".json" : ".csv";
+        return enteredFormat == format ? path : enteredFormat is null ? path + extension : Path.ChangeExtension(path, extension);
+    }
+
+    private bool SaveToPath(string path)
+    {
+        var previousFormat = document!.Format;
+        var pathChanged = !string.Equals(document.FilePath, path, StringComparison.OrdinalIgnoreCase);
         try
         {
-            document.Save(path!, rows.Select(row => row.Values));
+            document.Save(path, rows.Select(row => row.Values));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EncoderFallbackException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or EncoderFallbackException)
         {
-            ShowError("CSV를 저장할 수 없습니다", ex);
+            ShowError("BOM 파일을 저장할 수 없습니다", ex);
             return false;
         }
 
+        if (previousFormat != document.Format)
+        {
+            undo.Clear();
+            if (document.Format == BomFormat.Csv)
+                foreach (var row in rows)
+                    for (var column = 0; column < row.Values.Length; column++)
+                        row.Set(column, BomCell.FromText(row[column]));
+        }
         savedRevision = revision;
         UpdateStatus();
         Status.Text = $"저장됨 · {rows.Count}행";
-        if (choosePath && folder is not null)
+        if (pathChanged && folder is not null)
         {
             try { ShowFiles(ListFiles(new DirectoryInfo(folder))); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -195,11 +229,31 @@ public partial class MainWindow : Window
 
     private void FinishCellEdit(object sender, DataGridCellEditEndingEventArgs e)
     {
-        editingCell = false;
         if (e.EditAction != DataGridEditAction.Commit || e.EditingElement is not TextBox editor ||
-            e.Row.Item is not Row row || row[e.Column.DisplayIndex] == editor.Text) return;
-        RememberUndo();
-        row[e.Column.DisplayIndex] = editor.Text;
+            e.Row.Item is not Row row)
+        {
+            editingCell = false;
+            UpdateStatus();
+            return;
+        }
+
+        var column = e.Column.DisplayIndex;
+        try
+        {
+            var value = row.Values[column].Edit(editor.Text);
+            if (value != row.Values[column])
+            {
+                RememberUndo();
+                row.Set(column, value);
+            }
+        }
+        catch (InvalidDataException ex)
+        {
+            e.Cancel = true;
+            Status.Text = ex.Message;
+            return;
+        }
+        editingCell = false;
         UpdateStatus();
     }
 
@@ -225,7 +279,9 @@ public partial class MainWindow : Window
         UpdateStatus();
     }
 
-    private Row BlankRow() => new(Array.ConvertAll(document!.Headers, _ => ""));
+    private BomCell BlankCell => document!.Format == BomFormat.Json ? default : BomCell.FromText("");
+
+    private Row BlankRow() => new(Array.ConvertAll(document!.Headers, _ => BlankCell));
 
     private void RememberUndo()
     {
@@ -265,11 +321,23 @@ public partial class MainWindow : Window
         var startRow = Sheet.CurrentCell.Item is Row row ? Math.Max(0, rows.IndexOf(row)) : 0;
         if (pasted.Any(values => values.Length > document.Headers.Length - startColumn))
             throw new InvalidDataException("선택한 셀부터 붙여넣기에 필요한 열이 부족합니다.");
-        RememberUndo();
-        while (rows.Count < startRow + pasted.Count) rows.Add(BlankRow());
+        var updates = new List<BomCell[]>(pasted.Count);
         for (var rowIndex = 0; rowIndex < pasted.Count; rowIndex++)
-            for (var column = 0; column < pasted[rowIndex].Length; column++)
-                rows[startRow + rowIndex][startColumn + column] = pasted[rowIndex][column];
+        {
+            var rowValues = startRow + rowIndex < rows.Count ? rows[startRow + rowIndex].Values : null;
+            var cells = new BomCell[pasted[rowIndex].Length];
+            for (var column = 0; column < cells.Length; column++)
+            {
+                var original = rowValues is null ? BlankCell : rowValues[startColumn + column];
+                cells[column] = original.Edit(pasted[rowIndex][column]);
+            }
+            updates.Add(cells);
+        }
+        RememberUndo();
+        while (rows.Count < startRow + updates.Count) rows.Add(BlankRow());
+        for (var rowIndex = 0; rowIndex < updates.Count; rowIndex++)
+            for (var column = 0; column < updates[rowIndex].Length; column++)
+                rows[startRow + rowIndex].Set(startColumn + column, updates[rowIndex][column]);
         UpdateStatus();
     }
 
@@ -302,19 +370,22 @@ public partial class MainWindow : Window
         else Status.Text = $"{heading} · {error.Message}";
     }
 
-    private sealed class Row(string[] values) : INotifyPropertyChanged
+    private sealed class Row(BomCell[] values) : INotifyPropertyChanged
     {
-        public string[] Values { get; } = values;
+        public BomCell[] Values { get; } = values;
         public event PropertyChangedEventHandler? PropertyChanged;
 
         public string this[int index]
         {
-            get => Values[index];
-            set
-            {
-                Values[index] = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
-            }
+            get => Values[index].Text;
+            set => Set(index, Values[index].Edit(value));
+        }
+
+        public void Set(int index, BomCell value)
+        {
+            if (Values[index] == value) return;
+            Values[index] = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
         }
     }
 }
