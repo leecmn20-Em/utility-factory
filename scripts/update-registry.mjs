@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const [manifestPath, assetUrl, registryPath = "registry.json"] = process.argv.slice(2);
 if (!manifestPath || !assetUrl) {
-  throw new Error("Usage: npm run update-registry -- <package.json> <asset-url> [registry.json]");
+  throw new Error("Usage: npm run update-registry -- <tool.json> <asset-url> [registry.json]");
 }
 
 const { name, version, description } = JSON.parse(readFileSync(manifestPath, "utf8"));

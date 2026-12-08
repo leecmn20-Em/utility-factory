@@ -1,0 +1,6 @@
+{
+  "name": "hello-tool",
+  "version": "0.1.0",
+  "description": "Utility Factory test application",
+  "build": "npm"
+}
