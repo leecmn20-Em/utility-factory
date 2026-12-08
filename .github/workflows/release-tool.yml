@@ -1,0 +1,111 @@
+name: Build and release one utility
+
+on:
+  workflow_call:
+    inputs:
+      tool:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  TOOL: ${{ inputs.tool }}
+  VERSION: ${{ inputs.version }}
+  TAG: ${{ format('{0}-v{1}', inputs.tool, inputs.version) }}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    outputs:
+      register: ${{ steps.prepare.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Validate metadata and check the release tag
+        id: prepare
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! $TOOL =~ ^[a-z0-9][a-z0-9._-]*$ || ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][a-zA-Z0-9.+-]+)?$ ]] ||
+            ! git check-ref-format "refs/tags/$TAG"; then
+            echo "::error::Expected a tool name and version that form a valid release tag (example: hello-tool-v0.2.0)"
+            exit 1
+          fi
+          if ! jq -e --arg tool "$TOOL" --arg version "$VERSION" '
+            .name == $tool and .version == $version and (.description | strings | test("\\S"))
+          ' "tools/$TOOL/package.json" > /dev/null; then
+            echo "::error::tools/$TOOL/package.json must describe $TOOL version $VERSION"
+            exit 1
+          fi
+
+          ref="refs/tags/$TAG"
+          tag_commit=$(git -c credential.helper='!gh auth git-credential' ls-remote origin "$ref" "$ref^{}" |
+            awk '$2 ~ /\^\{\}$/ { peeled = $1 } $2 !~ /\^\{\}$/ { tag = $1 } END { print (peeled ? peeled : tag) }')
+          if [[ -n "$tag_commit" && "$tag_commit" != "$GITHUB_SHA" ]]; then
+            if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" |
+              jq -e --arg asset "$TOOL.zip" '.draft == false and any(.assets[]; .name == $asset and .state == "uploaded")' > /dev/null; then
+              echo "::warning::$TAG is already published from $tag_commit. Bump the version to publish this source."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::$TAG already points to $tag_commit. Choose a new version."
+            exit 1
+          fi
+
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+          if [[ -z "$tag_commit" ]]; then
+            echo "create_tag=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v6
+        if: steps.prepare.outputs.publish == 'true'
+        with:
+          node-version: 24
+
+      - name: Build and package the tool
+        if: steps.prepare.outputs.publish == 'true'
+        shell: bash
+        run: |
+          npm ci
+          npm run build --workspace "tools/$TOOL"
+          cd "tools/$TOOL/dist"
+          python3 -m zipfile -c "$RUNNER_TEMP/$TOOL.zip" .
+
+      - name: Publish ZIP to GitHub Releases
+        if: steps.prepare.outputs.publish == 'true'
+        shell: bash
+        env:
+          CREATE_TAG: ${{ steps.prepare.outputs.create_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="$RUNNER_TEMP/$TOOL.zip"
+          if [[ "$CREATE_TAG" == true ]]; then
+            git -c credential.helper='!gh auth git-credential' push origin "$GITHUB_SHA:refs/tags/$TAG"
+          fi
+          if release=$(gh release view "$TAG" --json assets,isDraft); then
+            if ! jq -e --arg asset "$TOOL.zip" 'any(.assets[]; .name == $asset)' <<< "$release" > /dev/null; then
+              gh release upload "$TAG" "$archive"
+            fi
+            if jq -e '.isDraft' <<< "$release" > /dev/null; then
+              gh release edit "$TAG" --draft=false
+            fi
+          else
+            gh release create "$TAG" "$archive" --verify-tag --title "$TAG"
+          fi
+
+  registry:
+    needs: publish
+    if: needs.publish.outputs.register == 'true'
+    uses: ./.github/workflows/registry.yml
+    with:
+      tag: ${{ format('{0}-v{1}', inputs.tool, inputs.version) }}
+      automatic: true

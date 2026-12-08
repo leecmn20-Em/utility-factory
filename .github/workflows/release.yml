@@ -1,0 +1,49 @@
+name: Release utilities from main
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    outputs:
+      releases: ${{ steps.versions.outputs.releases }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Detect tools with a new version
+        id: versions
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          releases=$(node scripts/detect-releases.mjs "$BEFORE" "$GITHUB_SHA")
+          echo "releases=$releases" >> "$GITHUB_OUTPUT"
+          echo "Release candidates: $releases"
+
+  release:
+    needs: detect
+    if: needs.detect.outputs.releases != '[]'
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.detect.outputs.releases) }}
+    uses: ./.github/workflows/release-tool.yml
+    with:
+      tool: ${{ matrix.tool }}
+      version: ${{ matrix.version }}

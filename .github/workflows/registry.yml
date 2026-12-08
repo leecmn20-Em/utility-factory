@@ -1,0 +1,105 @@
+name: Update utility registry
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      automatic:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag (for example, hello-tool-v0.1.0)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Find and verify the published ZIP
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! $TAG =~ ^([a-z0-9][a-z0-9._-]*)-v([0-9]+\.[0-9]+\.[0-9]+([+-][a-zA-Z0-9.+-]+)?)$ ]]; then
+            echo "Expected a tool release tag such as hello-tool-v0.2.0" >&2
+            exit 1
+          fi
+          asset=$(gh api --method GET "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" |
+            jq -er --arg tag "$TAG" '
+              select(.draft == false)
+              | [.assets[]
+                  | select(.state == "uploaded" and (.name | test("^[a-z0-9][a-z0-9._-]*\\.zip$")))
+                  | (.name | rtrimstr(".zip")) as $tool
+                  | ($tool + "-v") as $prefix
+                  | select($tag | startswith($prefix))
+                  | ($tag | ltrimstr($prefix)) as $version
+                  | select($version | test("^[0-9]+\\.[0-9]+\\.[0-9]+([+-][a-zA-Z0-9.+-]+)?$"))
+                  | [$tool, $version, .browser_download_url]]
+              | if length == 1 then .[0] | @tsv else error("Expected one published tool ZIP for this tag") end
+            ')
+          IFS=$'\t' read -r tool version asset_url <<< "$asset"
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors --output /dev/null "$asset_url"
+          git fetch --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
+          git show "refs/tags/$TAG:tools/$tool/package.json" > "$RUNNER_TEMP/release-package.json"
+          printf 'tool=%s\nversion=%s\nasset_url=%s\n' "$tool" "$version" "$asset_url" >> "$GITHUB_OUTPUT"
+
+      - name: Update registry on main
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          TOOL: ${{ steps.release.outputs.tool }}
+          VERSION: ${{ steps.release.outputs.version }}
+          ASSET_URL: ${{ steps.release.outputs.asset_url }}
+          AUTOMATIC: ${{ inputs.automatic || false }}
+        run: |
+          tagged_manifest="$RUNNER_TEMP/release-package.json"
+          for attempt in 1 2 3; do
+            git fetch --depth=1 origin main
+            git switch --detach FETCH_HEAD
+
+            if [[ "$AUTOMATIC" == true ]] && ! jq -e --arg version "$VERSION" '.version == $version' \
+              "tools/$TOOL/package.json" > /dev/null 2>&1; then
+              echo "Skipping registry update for $TAG because main now uses a different version."
+              exit 0
+            fi
+
+            manifest="$tagged_manifest"
+            # Early tags can use main's manifest when its name and version match the asset.
+            if ! jq -e --arg tool "$TOOL" --arg version "$VERSION" '
+              .name == $tool and .version == $version and (.description | strings | test("\\S"))
+            ' "$manifest" > /dev/null; then
+              manifest="tools/$TOOL/package.json"
+            fi
+            npm run update-registry -- "$manifest" "$ASSET_URL"
+            if git diff --quiet -- registry.json; then
+              exit 0
+            fi
+
+            git add -- registry.json
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Update utility registry for $TAG"
+            if git push origin HEAD:refs/heads/main; then
+              exit 0
+            fi
+          done
+          echo "Could not push the registry update to main" >&2
+          exit 1
