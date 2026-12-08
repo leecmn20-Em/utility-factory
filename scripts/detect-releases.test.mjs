@@ -31,10 +31,14 @@ test("release detection follows tool.json versions and selects the build runner"
   const hello = { name: "hello", version: "1.0.0", description: "Web tool", build: "npm" };
   const convert = { name: "convert", version: "1.0.0", description: "C tool",
     build: "cmake", runner: "windows-latest" };
+  const bom = { name: "bom-editor", version: "0.1.0", description: "BOM editor",
+    build: "dotnet", runner: "windows-latest" };
   writeManifest("hello", "tool.json", hello);
   writeManifest("convert", "tool.json", convert);
+  writeManifest("bom-editor", "tool.json", bom);
   const added = commit();
   const expected = [
+    { tool: "bom-editor", version: "0.1.0", build: "dotnet", runner: "windows-latest" },
     { tool: "convert", version: "1.0.0", build: "cmake", runner: "windows-latest" },
     { tool: "hello", version: "1.0.0", build: "npm", runner: "ubuntu-latest" },
   ];

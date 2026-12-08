@@ -1,0 +1,12 @@
+{
+  "name": "bom-editor",
+  "version": "0.1.0",
+  "description": "프로젝트 폴더의 BOM CSV를 편집하는 Windows 도구",
+  "build": "dotnet",
+  "runner": "windows-latest",
+  "installDirectory": ".bom-editor",
+  "platform": "win32",
+  "arch": "x64",
+  "entryPoint": "BomEditor.exe",
+  "runtime": ".NET 10 Desktop Runtime (x64)"
+}

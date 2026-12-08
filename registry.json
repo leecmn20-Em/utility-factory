@@ -2,6 +2,9 @@
   "hello-tool": {
     "version": "0.1.0",
     "description": "Utility Factory test application",
-    "url": "https://github.com/leecmn20-em/utility-factory/releases/download/hello-tool-v0.1.0/hello-tool.zip"
+    "url": "https://github.com/leecmn20-em/utility-factory/releases/download/hello-tool-v0.1.0/hello-tool.zip",
+    "sha256": "5706419d4990be2d61937c0c608896eaacf159e447f656bdf414aa7296386f8b",
+    "entryPoint": "index.html",
+    "installDirectory": ".hello-tool"
   }
 }

@@ -80,6 +80,11 @@ jobs:
         with:
           node-version: 24
 
+      - uses: actions/setup-dotnet@v6
+        if: steps.prepare.outputs.publish == 'true' && inputs.build == 'dotnet'
+        with:
+          dotnet-version: '10.0.x'
+
       - uses: actions/setup-python@v6
         if: steps.prepare.outputs.publish == 'true'
         with:
@@ -105,6 +110,9 @@ jobs:
                 cmake --install .cache/cmake --config Release --prefix dist
               )
               ;;
+            dotnet)
+              dotnet publish "tools/$TOOL" -c Release -r win-x64 --self-contained false -o "tools/$TOOL/dist"
+              ;;
             *)
               echo "::error::Unsupported build: $BUILD"
               exit 1
@@ -119,7 +127,22 @@ jobs:
             echo "::error::tools/$TOOL/dist must contain at least one file"
             exit 1
           fi
-          python -m zipfile -c "$RUNNER_TEMP/$TOOL.zip" .
+          archive="$RUNNER_TEMP/$TOOL.zip"
+          python -m zipfile -c "$archive" .
+          python - "$archive" ../tool.json <<'PY'
+          import json
+          import sys
+          import zipfile
+          from pathlib import Path
+
+          manifest = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+          if "entryPoint" in manifest:
+              entry_point = manifest["entryPoint"]
+              with zipfile.ZipFile(sys.argv[1]) as archive:
+                  files = {entry.filename for entry in archive.infolist() if not entry.is_dir()}
+                  if not isinstance(entry_point, str) or entry_point not in files:
+                      sys.exit(f"entryPoint {entry_point!r} must be a file in the release ZIP")
+          PY
 
       - name: Publish ZIP to GitHub Releases
         if: steps.prepare.outputs.publish == 'true'
