@@ -58,7 +58,12 @@ jobs:
           IFS=$'\t' read -r tool version asset_url <<< "$asset"
           curl --fail --silent --show-error --location --retry 3 --retry-all-errors --output /dev/null "$asset_url"
           git fetch --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
-          git show "refs/tags/$TAG:tools/$tool/package.json" > "$RUNNER_TEMP/release-package.json"
+          tagged_manifest="refs/tags/$TAG:tools/$tool/tool.json"
+          if ! git cat-file -e "$tagged_manifest" 2>/dev/null; then
+            tagged_manifest="refs/tags/$TAG:tools/$tool/package.json"
+            echo "legacy=true" >> "$GITHUB_OUTPUT"
+          fi
+          git show "$tagged_manifest" > "$RUNNER_TEMP/release-tool.json"
           printf 'tool=%s\nversion=%s\nasset_url=%s\n' "$tool" "$version" "$asset_url" >> "$GITHUB_OUTPUT"
 
       - name: Update registry on main
@@ -69,24 +74,25 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
           ASSET_URL: ${{ steps.release.outputs.asset_url }}
           AUTOMATIC: ${{ inputs.automatic || false }}
+          LEGACY: ${{ steps.release.outputs.legacy }}
         run: |
-          tagged_manifest="$RUNNER_TEMP/release-package.json"
+          tagged_manifest="$RUNNER_TEMP/release-tool.json"
           for attempt in 1 2 3; do
             git fetch --depth=1 origin main
             git switch --detach FETCH_HEAD
 
             if [[ "$AUTOMATIC" == true ]] && ! jq -e --arg version "$VERSION" '.version == $version' \
-              "tools/$TOOL/package.json" > /dev/null 2>&1; then
+              "tools/$TOOL/tool.json" > /dev/null 2>&1; then
               echo "Skipping registry update for $TAG because main now uses a different version."
               exit 0
             fi
 
             manifest="$tagged_manifest"
             # Early tags can use main's manifest when its name and version match the asset.
-            if ! jq -e --arg tool "$TOOL" --arg version "$VERSION" '
+            if [[ "$LEGACY" == true ]] && ! jq -e --arg tool "$TOOL" --arg version "$VERSION" '
               .name == $tool and .version == $version and (.description | strings | test("\\S"))
             ' "$manifest" > /dev/null; then
-              manifest="tools/$TOOL/package.json"
+              manifest="tools/$TOOL/tool.json"
             fi
             npm run update-registry -- "$manifest" "$ASSET_URL"
             if git diff --quiet -- registry.json; then

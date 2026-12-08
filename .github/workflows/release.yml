@@ -47,3 +47,5 @@ jobs:
     with:
       tool: ${{ matrix.tool }}
       version: ${{ matrix.version }}
+      build: ${{ matrix.build }}
+      runner: ${{ matrix.runner }}

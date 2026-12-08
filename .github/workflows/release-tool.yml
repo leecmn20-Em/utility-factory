@@ -9,6 +9,12 @@ on:
       version:
         required: true
         type: string
+      build:
+        required: true
+        type: string
+      runner:
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -16,11 +22,13 @@ permissions:
 env:
   TOOL: ${{ inputs.tool }}
   VERSION: ${{ inputs.version }}
+  BUILD: ${{ inputs.build }}
+  BUILD_RUNNER: ${{ inputs.runner }}
   TAG: ${{ format('{0}-v{1}', inputs.tool, inputs.version) }}
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     outputs:
       register: ${{ steps.prepare.outputs.publish }}
     steps:
@@ -40,10 +48,11 @@ jobs:
             echo "::error::Expected a tool name and version that form a valid release tag (example: hello-tool-v0.2.0)"
             exit 1
           fi
-          if ! jq -e --arg tool "$TOOL" --arg version "$VERSION" '
+          if ! jq -e --arg tool "$TOOL" --arg version "$VERSION" --arg build "$BUILD" --arg runner "$BUILD_RUNNER" '
             .name == $tool and .version == $version and (.description | strings | test("\\S"))
-          ' "tools/$TOOL/package.json" > /dev/null; then
-            echo "::error::tools/$TOOL/package.json must describe $TOOL version $VERSION"
+            and .build == $build and ((.runner // "ubuntu-latest") == $runner)
+          ' "tools/$TOOL/tool.json" > /dev/null; then
+            echo "::error::tools/$TOOL/tool.json must match the name, version, build and runner and include a description"
             exit 1
           fi
 
@@ -67,18 +76,50 @@ jobs:
           fi
 
       - uses: actions/setup-node@v6
-        if: steps.prepare.outputs.publish == 'true'
+        if: steps.prepare.outputs.publish == 'true' && inputs.build == 'npm'
         with:
           node-version: 24
+
+      - uses: actions/setup-python@v6
+        if: steps.prepare.outputs.publish == 'true'
+        with:
+          python-version: '3.13'
 
       - name: Build and package the tool
         if: steps.prepare.outputs.publish == 'true'
         shell: bash
         run: |
-          npm ci
-          npm run build --workspace "tools/$TOOL"
+          case "$BUILD" in
+            npm)
+              npm ci
+              npm run build --workspace "tools/$TOOL"
+              ;;
+            python)
+              (cd "tools/$TOOL" && python build.py)
+              ;;
+            cmake)
+              (
+                cd "tools/$TOOL"
+                cmake -S . -B .cache/cmake -DCMAKE_BUILD_TYPE=Release
+                cmake --build .cache/cmake --config Release
+                cmake --install .cache/cmake --config Release --prefix dist
+              )
+              ;;
+            *)
+              echo "::error::Unsupported build: $BUILD"
+              exit 1
+              ;;
+          esac
+          if [[ ! -d "tools/$TOOL/dist" ]]; then
+            echo "::error::The build must create tools/$TOOL/dist"
+            exit 1
+          fi
           cd "tools/$TOOL/dist"
-          python3 -m zipfile -c "$RUNNER_TEMP/$TOOL.zip" .
+          if [[ -z "$(find . -type f -print -quit)" ]]; then
+            echo "::error::tools/$TOOL/dist must contain at least one file"
+            exit 1
+          fi
+          python -m zipfile -c "$RUNNER_TEMP/$TOOL.zip" .
 
       - name: Publish ZIP to GitHub Releases
         if: steps.prepare.outputs.publish == 'true'

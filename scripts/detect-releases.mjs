@@ -12,19 +12,27 @@ const records = initialPush
   ? git("ls-tree", "-r", "--name-only", "-z", after, "--", "tools/")
       .split("\0").filter(Boolean).flatMap((path) => ["A", path])
   : git("diff", "--name-status", "-z", "--no-renames", "--diff-filter=AMT",
-      before, after, "--", ":(glob)tools/*/package.json").split("\0").filter(Boolean);
+      before, after, "--", ":(glob)tools/*/tool.json").split("\0").filter(Boolean);
 
-const readVersion = (commit, path) => JSON.parse(git("show", `${commit}:${path}`)).version;
+const readManifest = (commit, path) => JSON.parse(git("show", `${commit}:${path}`));
+const builds = ["npm", "python", "cmake"];
+const runners = ["ubuntu-latest", "windows-latest", "macos-latest"];
 const releases = [];
 for (let i = 0; i < records.length; i += 2) {
   const [status, path] = [records[i], records[i + 1]];
-  const match = /^tools\/([^/]+)\/package\.json$/.exec(path);
+  const match = /^tools\/([^/]+)\/tool\.json$/.exec(path);
   if (!match) continue;
 
-  const version = readVersion(after, path);
-  if (status === "A" || version !== readVersion(before, path)) {
-    releases.push({ tool: match[1], version: typeof version === "string" ? version : "" });
+  const { version, build, runner = "ubuntu-latest" } = readManifest(after, path);
+  if (status !== "A" && version === readManifest(before, path).version) continue;
+
+  if (!builds.includes(build)) {
+    throw new Error(`Unsupported build in ${path}. Expected one of: ${builds.join(", ")}`);
   }
+  if (!runners.includes(runner)) {
+    throw new Error(`Unsupported runner in ${path}. Expected one of: ${runners.join(", ")}`);
+  }
+  releases.push({ tool: match[1], version: typeof version === "string" ? version : "", build, runner });
 }
 
 console.log(JSON.stringify(releases));
