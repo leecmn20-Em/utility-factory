@@ -1,0 +1,24 @@
+{
+  "name": "utility-factory",
+  "version": "0.1.0",
+  "private": true,
+  "description": "",
+  "main": "index.js",
+  "workspaces": [
+    "tools/*"
+  ],
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "build": "npm run build --workspaces --if-present"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leecmn20-Em/utility-factory.git"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/leecmn20-Em/utility-factory/issues"
+  },
+  "homepage": "https://github.com/leecmn20-Em/utility-factory#readme"
+}
