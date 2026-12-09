@@ -36,6 +36,7 @@
                 <Button Content="새 BOM" Click="NewDocument" ToolTip="Ctrl+N" />
                 <Button x:Name="SaveButton" Content="저장" Click="SaveClicked" ToolTip="Ctrl+S" IsEnabled="False" />
                 <Button x:Name="SaveAsButton" Content="다른 이름으로 저장" Click="SaveAsClicked" IsEnabled="False" />
+                <Button x:Name="SaveTemplateButton" Content="현재 열을 양식으로 저장" Click="SaveTemplate" IsEnabled="False" />
                 <Button x:Name="PrintButton" Content="인쇄 · 내보내기" Click="PrintClicked" ToolTip="Ctrl+P" IsEnabled="False" />
             </WrapPanel>
         </Border>
@@ -60,6 +61,7 @@
             </Grid.RowDefinitions>
             <DockPanel Margin="0,0,0,12">
                 <WrapPanel x:Name="EditButtons" DockPanel.Dock="Right" IsEnabled="False">
+                    <Button Content="열 편집" Click="EditColumns" />
                     <Button Content="행 추가" Click="AddRow" />
                     <Button Content="선택 행 삭제" Click="DeleteRows" />
                     <Button x:Name="UndoButton" Content="실행 취소" Click="UndoClicked" ToolTip="Ctrl+Z" IsEnabled="False" />

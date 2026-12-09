@@ -13,12 +13,12 @@ internal sealed class BomDocument(string[] headers, List<BomCell[]> rows, BomFor
     private bool jsonHasBom;
     private byte[]? savedBytes;
 
-    public string[] Headers { get; } = headers;
+    public string[] Headers { get; set; } = headers;
     public List<BomCell[]> Rows { get; } = rows;
     public string? FilePath { get; private set; }
     public BomFormat Format { get; private set; } = format;
 
-    public static BomDocument Create() => new(DefaultHeaders(), [], BomFormat.Csv);
+    public static BomDocument Create(string[]? headers = null) => new(headers is null ? DefaultHeaders() : [.. headers], [], BomFormat.Csv);
 
     public static BomFormat? FormatOf(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {
@@ -55,6 +55,8 @@ internal sealed class BomDocument(string[] headers, List<BomCell[]> rows, BomFor
 
     public void Save(string path, IEnumerable<BomCell[]> editedRows)
     {
+        if (BomTemplates.IsTemplateFile(path))
+            throw new InvalidDataException($"{BomTemplates.FileName}은 열 양식 저장 파일입니다. 다른 이름을 골라 주세요.");
         path = Path.GetFullPath(path);
         var format = GetFormat(path);
         var hasBom = format == BomFormat.Csv ? csvStyle.HasBom : jsonHasBom;

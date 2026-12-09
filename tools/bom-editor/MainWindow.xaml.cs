@@ -14,7 +14,7 @@ namespace BomEditor;
 
 public partial class MainWindow : Window
 {
-    private readonly List<(BomCell[][] Rows, int Revision)> undo = [];
+    private readonly List<(string[] Headers, BomCell[][] Rows, int Revision)> undo = [];
     private ObservableCollection<Row> rows = [];
     private BomDocument? document;
     private string? folder;
@@ -59,7 +59,7 @@ public partial class MainWindow : Window
     }
 
     private static FileInfo[] ListFiles(DirectoryInfo directory) => directory.EnumerateFiles()
-        .Where(file => BomDocument.FormatOf(file.Name) is not null)
+        .Where(file => BomDocument.FormatOf(file.Name) is not null && !BomTemplates.IsTemplateFile(file.Name))
         .OrderBy(file => file.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
 
     private void ShowFiles(FileInfo[]? files = null)
@@ -93,9 +93,82 @@ public partial class MainWindow : Window
 
     private void NewDocument()
     {
+        string[]? headers = null;
+        try
+        {
+            var templates = folder is null ? null : BomTemplates.Load(folder);
+            if (templates is { Count: > 0 })
+            {
+                var names = templates.Keys.Order(StringComparer.CurrentCultureIgnoreCase).ToArray();
+                var dialog = new TemplatePicker(folder!, names.Prepend("기본 열 (품번 · 품명 · 수량 · 비고)").ToArray(), editingName: false) { Owner = this };
+                if (dialog.ShowDialog() != true) return;
+                if (dialog.Choice > 0) headers = templates[names[dialog.Choice - 1]];
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            ShowError("양식을 열 수 없어 기본 열을 사용합니다", ex);
+        }
         if (!CanLeaveDocument()) return;
-        ShowDocument(BomDocument.Create());
+        ShowDocument(BomDocument.Create(headers));
         ShowFiles();
+    }
+
+    private void SaveTemplate(object sender, RoutedEventArgs e)
+    {
+        if (document is null || !CommitEdit()) return;
+        var directory = document.FilePath is { } path ? Path.GetDirectoryName(path) : folder;
+        if (directory is null)
+        {
+            Status.Text = "양식을 저장할 BOM 폴더를 먼저 열어 주세요.";
+            return;
+        }
+
+        try
+        {
+            var templates = BomTemplates.Load(directory);
+            var dialog = new TemplatePicker(directory, templates.Keys.Order(StringComparer.CurrentCultureIgnoreCase).ToArray(), editingName: true) { Owner = this };
+            if (dialog.ShowDialog() != true) return;
+            var name = dialog.TemplateName;
+            var replace = templates.ContainsKey(name);
+            if (replace && MessageBox.Show(this, $"'{name}' 양식을 바꿀까요?", "양식 바꾸기",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            BomTemplates.Save(directory, name, document.Headers, replace);
+            Status.Text = $"'{name}' 양식 저장됨";
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            ShowError("양식을 저장할 수 없습니다", ex);
+        }
+    }
+
+    private void EditColumns(object sender, RoutedEventArgs e)
+    {
+        if (document is null || !CommitEdit()) return;
+        var dialog = new ColumnEditor(document.Headers, document.Format) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        var columns = dialog.GetColumns();
+        if (columns.Length == document.Headers.Length && columns.Select((column, index) =>
+            column.SourceIndex == index && column.Header == document.Headers[index]).All(matches => matches)) return;
+
+        var kept = columns.Select(column => column.SourceIndex).ToHashSet();
+        var removedWithValues = Enumerable.Range(0, document.Headers.Length)
+            .Count(index => !kept.Contains(index) && rows.Any(row => row[index].Length > 0 || row.Values[index].Kind == JsonValueKind.Null));
+        if (removedWithValues > 0 && MessageBox.Show(this, $"값이 들어 있는 열 {removedWithValues}개를 삭제할까요?", "열 삭제",
+            MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        ApplyColumns(columns);
+    }
+
+    private void ApplyColumns(ColumnDraft[] columns)
+    {
+        RememberUndo();
+        var blank = document!.Format == BomFormat.Json ? new BomCell(JsonValueKind.Null) : BlankCell;
+        var updated = rows.Select(row => Array.ConvertAll(columns, column => column.SourceIndex is { } index
+            ? row.Values[index] : blank)).ToArray();
+        document.Headers = Array.ConvertAll(columns, column => column.Header);
+        RebuildColumns();
+        FillRows(updated);
+        UpdateStatus();
     }
 
     private void ShowDocument(BomDocument? opened)
@@ -105,23 +178,28 @@ public partial class MainWindow : Window
         nextRevision = revision = 0;
         savedRevision = opened is { FilePath: null } ? -1 : 0;
         editingCell = false;
+        RebuildColumns();
+        FillRows(opened?.Rows ?? []);
+        Sheet.Visibility = opened is null ? Visibility.Collapsed : Visibility.Visible;
+        EmptyMessage.Visibility = opened is null ? Visibility.Visible : Visibility.Collapsed;
+        EditButtons.IsEnabled = SaveButton.IsEnabled = SaveAsButton.IsEnabled = PrintButton.IsEnabled = SaveTemplateButton.IsEnabled = opened is not null;
+        UpdateStatus();
+    }
+
+    private void RebuildColumns()
+    {
         Sheet.Columns.Clear();
-        if (opened is not null)
+        if (document is not null)
         {
-            for (var index = 0; index < opened.Headers.Length; index++)
+            for (var index = 0; index < document.Headers.Length; index++)
                 Sheet.Columns.Add(new DataGridTextColumn
                 {
-                    Header = opened.Headers[index],
+                    Header = document.Headers[index],
                     Binding = new Binding($"[{index}]") { UpdateSourceTrigger = UpdateSourceTrigger.Explicit },
                     Width = new DataGridLength(1, DataGridLengthUnitType.Star),
                     MinWidth = 100,
                 });
         }
-        FillRows(opened?.Rows ?? []);
-        Sheet.Visibility = opened is null ? Visibility.Collapsed : Visibility.Visible;
-        EmptyMessage.Visibility = opened is null ? Visibility.Visible : Visibility.Collapsed;
-        EditButtons.IsEnabled = SaveButton.IsEnabled = SaveAsButton.IsEnabled = PrintButton.IsEnabled = opened is not null;
-        UpdateStatus();
     }
 
     private void FillRows(IEnumerable<BomCell[]> values)
@@ -149,6 +227,11 @@ public partial class MainWindow : Window
             if (dialog.ShowDialog(this) != true) return false;
             var format = dialog.FilterIndex == 2 ? BomFormat.Json : BomFormat.Csv;
             path = WithFormat(dialog.FileName, format);
+            if (BomTemplates.IsTemplateFile(path))
+            {
+                Status.Text = $"{BomTemplates.FileName}은 양식 저장 파일입니다. BOM 파일의 이름을 바꿔 주세요.";
+                return false;
+            }
             if (File.Exists(path) && MessageBox.Show(this, $"'{Path.GetFileName(path)}' 파일을 덮어쓸까요?", "파일 바꾸기",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return false;
 
@@ -156,14 +239,16 @@ public partial class MainWindow : Window
             {
                 (BomFormat.Json, BomFormat.Csv) when rows.Any(row => row.Values.Any(cell => cell.Kind != JsonValueKind.String))
                     => "CSV로 저장하면 값은 텍스트가 되고, null과 누락된 필드는 빈 셀이 됩니다. 계속할까요?",
-                (BomFormat.Csv, BomFormat.Json) when rows.Count == 0
-                    => "행이 없는 JSON 배열에는 열 이름이 저장되지 않습니다. 계속할까요?",
                 _ => null,
             };
             if (notice is not null && MessageBox.Show(this, notice, "파일 형식 변환", MessageBoxButton.YesNo,
                 MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return false;
         }
         else if (!IsDirty) return true;
+
+        if (rows.Count == 0 && BomDocument.FormatOf(path) == BomFormat.Json && MessageBox.Show(this,
+            "행이 없는 JSON에는 열 이름이 저장되지 않습니다. 열을 보관하려면 양식으로 저장할 수 있습니다. 지금 BOM을 저장할까요?",
+            "빈 JSON 저장", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return false;
 
         return SaveToPath(path);
     }
@@ -300,7 +385,7 @@ public partial class MainWindow : Window
     {
         // Keep at most 32 snapshots of the working sheet.
         if (undo.Count == 32) undo.RemoveAt(0);
-        undo.Add((rows.Select(row => row.Values.ToArray()).ToArray(), revision));
+        undo.Add((document!.Headers, rows.Select(row => row.Values.ToArray()).ToArray(), revision));
         revision = ++nextRevision;
     }
 
@@ -312,6 +397,11 @@ public partial class MainWindow : Window
         var previous = undo[^1];
         undo.RemoveAt(undo.Count - 1);
         revision = previous.Revision;
+        if (!ReferenceEquals(document!.Headers, previous.Headers))
+        {
+            document.Headers = previous.Headers;
+            RebuildColumns();
+        }
         FillRows(previous.Rows);
         UpdateStatus();
     }

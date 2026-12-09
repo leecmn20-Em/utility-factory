@@ -1,0 +1,36 @@
+<Window x:Class="BomEditor.ColumnEditor"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="열 편집" Width="455" Height="410" MinWidth="360" MinHeight="320"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI, Malgun Gothic" FontSize="13"
+        Background="White" Foreground="#202533">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="86" />
+        </Grid.ColumnDefinitions>
+        <ListBox x:Name="ColumnList" DisplayMemberPath="Header" AutomationProperties.Name="열 목록" />
+        <StackPanel Grid.Column="1" Margin="8,0,0,0">
+            <Button Content="추가" Click="Add" Padding="6" Margin="0,0,0,5" />
+            <Button Content="삭제" Click="Remove" Padding="6" Margin="0,0,0,5" />
+            <Button Content="위로 이동" Click="MoveUp" Padding="6" Margin="0,8,0,5" />
+            <Button Content="아래로 이동" Click="MoveDown" Padding="6" />
+        </StackPanel>
+        <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,12,0,0">
+            <Label Content="열 이름" Padding="0,0,0,5" Target="{Binding ElementName=HeaderBox}" />
+            <TextBox x:Name="HeaderBox" Padding="6,4"
+                     Text="{Binding SelectedItem.Header, ElementName=ColumnList, UpdateSourceTrigger=PropertyChanged}" />
+        </StackPanel>
+        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" x:Name="ErrorLabel" Foreground="#9B242C" TextWrapping="Wrap" Margin="0,7,0,0" />
+        <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,9,0,0">
+            <Button Content="적용" IsDefault="True" Click="Apply" MinWidth="76" Padding="6" Margin="0,0,6,0" />
+            <Button Content="취소" IsCancel="True" MinWidth="76" Padding="6" />
+        </StackPanel>
+    </Grid>
+</Window>

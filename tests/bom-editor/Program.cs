@@ -91,6 +91,24 @@ try
     Check(emptyObjects.Headers.Length > 0 && emptyObjects.Rows.Count == 2, "empty JSON objects remain editable");
     emptyObjects.Save(converted, emptyObjects.Rows);
     Check(BomDocument.Open(converted).Rows.All(row => row.All(cell => cell.Kind == JsonValueKind.Undefined)), "empty JSON rows remain empty");
+
+    var originalHeaders = new[] { "부품 번호", "품명", "규격", "비고" };
+    BomTemplates.Save(folder.FullName, "조립 명세", originalHeaders, overwrite: false);
+    BomTemplates.Save(folder.FullName, "구매 목록", ["품번", "수량", "공급사"], overwrite: false);
+    var templates = BomTemplates.Load(folder.FullName);
+    Check(templates.Count == 2 && templates["조립 명세"].SequenceEqual(originalHeaders), "named templates share one folder file and preserve column order");
+    var fromTemplate = BomDocument.Create(templates["조립 명세"]);
+    Check(fromTemplate.Headers.SequenceEqual(originalHeaders) && fromTemplate.Rows.Count == 0, "templates create empty BOMs");
+    Expect<IOException>(() => BomTemplates.Save(folder.FullName, "조립 명세", ["다른 열"], overwrite: false), "templates require confirmation before replacement");
+    BomTemplates.Save(folder.FullName, "조립 명세", ["품번", "도면 번호"], overwrite: true);
+    Check(BomTemplates.Load(folder.FullName)["조립 명세"].SequenceEqual(new[] { "품번", "도면 번호" }), "confirmed overwrite replaces one template");
+    var templatePath = Path.Combine(folder.FullName, BomTemplates.FileName);
+    var savedTemplates = File.ReadAllBytes(templatePath);
+    Expect<InvalidDataException>(() => fromTemplate.Save(templatePath, fromTemplate.Rows), "ordinary BOM export cannot overwrite the template store");
+    Check(File.ReadAllBytes(templatePath).SequenceEqual(savedTemplates), "template store survives BOM save attempt");
+    File.WriteAllText(templatePath, "[]");
+    Expect<InvalidDataException>(() => BomTemplates.Save(folder.FullName, "추가", ["품번"], overwrite: false), "unrecognized template file is preserved");
+    Check(File.ReadAllText(templatePath) == "[]", "malformed template bytes remain intact");
     Console.WriteLine("BOM Editor CSV, JSON and conversion checks passed.");
 }
 finally
