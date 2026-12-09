@@ -120,7 +120,7 @@ public partial class MainWindow : Window
         FillRows(opened?.Rows ?? []);
         Sheet.Visibility = opened is null ? Visibility.Collapsed : Visibility.Visible;
         EmptyMessage.Visibility = opened is null ? Visibility.Visible : Visibility.Collapsed;
-        EditButtons.IsEnabled = SaveButton.IsEnabled = SaveAsButton.IsEnabled = opened is not null;
+        EditButtons.IsEnabled = SaveButton.IsEnabled = SaveAsButton.IsEnabled = PrintButton.IsEnabled = opened is not null;
         UpdateStatus();
     }
 
@@ -213,6 +213,19 @@ public partial class MainWindow : Window
 
     private bool CommitEdit() => Sheet.CommitEdit(DataGridEditingUnit.Cell, true)
         && Sheet.CommitEdit(DataGridEditingUnit.Row, true);
+
+    private void PrintClicked(object sender, RoutedEventArgs e) => OpenPrint();
+
+    private void OpenPrint()
+    {
+        if (document is null || !CommitEdit()) return;
+        var path = document.FilePath;
+        var title = path is null ? "새 BOM" : Path.GetFileNameWithoutExtension(path);
+        var directory = path is null ? folder : Path.GetDirectoryName(path);
+        var widths = Sheet.Columns.Select(column => column.ActualWidth).ToArray();
+        var snapshot = rows.Select(row => Array.ConvertAll(row.Values, cell => cell.Text)).ToArray();
+        new PrintWindow(title, directory, document.Headers, widths, snapshot) { Owner = this }.ShowDialog();
+    }
 
     private bool CanLeaveDocument()
     {
@@ -349,6 +362,7 @@ public partial class MainWindow : Window
             case Key.O: ChooseFolder(); break;
             case Key.N: NewDocument(); break;
             case Key.S: SaveDocument(); break;
+            case Key.P: OpenPrint(); break;
             case Key.V when Sheet.IsKeyboardFocusWithin && !editingCell: Paste(); break;
             case Key.Z when !editingCell: Undo(); break;
             default: return;
