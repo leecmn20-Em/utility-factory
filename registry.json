@@ -8,10 +8,10 @@
     "installDirectory": ".hello-tool"
   },
   "bom-editor": {
-    "version": "0.1.1",
+    "version": "0.1.2",
     "description": "프로젝트 폴더의 BOM CSV와 JSON을 편집하고 변환하는 Windows 도구",
-    "url": "https://github.com/leecmn20-em/utility-factory/releases/download/bom-editor-v0.1.1/bom-editor.zip",
-    "sha256": "fa9f0b466e379d8dd197a312b697130460c9c0a12fa9dee0fa4edc45dabb19e5",
+    "url": "https://github.com/leecmn20-em/utility-factory/releases/download/bom-editor-v0.1.2/bom-editor.zip",
+    "sha256": "3e305c519c72cfc4a0195ac36108ba0f1ec2a07ccea560adade13feb708113ca",
     "installDirectory": ".bom-editor",
     "platform": "win32",
     "arch": "x64",
