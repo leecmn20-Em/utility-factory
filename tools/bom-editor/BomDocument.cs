@@ -89,6 +89,26 @@ internal sealed class BomDocument(string[] headers, List<BomCell[]> rows, BomFor
         savedBytes = bytes;
     }
 
+    public void Rename(string stem)
+    {
+        var source = FilePath ?? throw new InvalidOperationException("먼저 BOM을 저장해 주세요.");
+        var destination = Path.Combine(Path.GetDirectoryName(source)!, ValidateName(stem) + Path.GetExtension(source));
+        if (string.Equals(source, destination, StringComparison.Ordinal)) return;
+        if (BomTemplates.IsTemplateFile(destination))
+            throw new InvalidDataException($"{BomTemplates.FileName}은 열 양식 저장 파일입니다. 다른 이름을 골라 주세요.");
+
+        File.Move(source, destination);
+        FilePath = destination;
+    }
+
+    public static string ValidateName(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0 || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new InvalidDataException("폴더 구분자나 특수문자를 제외하고 파일 이름을 입력해 주세요.");
+        return name;
+    }
+
     private static string[] DefaultHeaders() => ["품번", "품명", "수량", "비고"];
 
     private static BomFormat GetFormat(string path) => FormatOf(path)

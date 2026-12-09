@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private string? folder;
     private bool refreshingFiles;
     private bool editingCell;
+    private string draftName = "새 BOM";
     private int revision;
     private int nextRevision;
     private int savedRevision;
@@ -178,12 +179,68 @@ public partial class MainWindow : Window
         nextRevision = revision = 0;
         savedRevision = opened is { FilePath: null } ? -1 : 0;
         editingCell = false;
+        draftName = "새 BOM";
         RebuildColumns();
         FillRows(opened?.Rows ?? []);
         Sheet.Visibility = opened is null ? Visibility.Collapsed : Visibility.Visible;
         EmptyMessage.Visibility = opened is null ? Visibility.Visible : Visibility.Collapsed;
         EditButtons.IsEnabled = SaveButton.IsEnabled = SaveAsButton.IsEnabled = PrintButton.IsEnabled = SaveTemplateButton.IsEnabled = opened is not null;
+        RefreshDocumentName();
         UpdateStatus();
+    }
+
+    private void RefreshDocumentName()
+    {
+        DocumentLabel.Visibility = document is null ? Visibility.Visible : Visibility.Collapsed;
+        DocumentNamePanel.Visibility = document is null ? Visibility.Collapsed : Visibility.Visible;
+        DocumentNameBox.Text = document?.FilePath is { } path ? Path.GetFileName(path) : draftName;
+    }
+
+    private void ResetUnconfirmedName(object sender, KeyboardFocusChangedEventArgs e) => RefreshDocumentName();
+
+    private void DocumentNameKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            ApplyDocumentName(DocumentNameBox.Text);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            RefreshDocumentName();
+            UpdateStatus();
+            e.Handled = true;
+        }
+    }
+
+    private void ApplyDocumentName(string requestedName)
+    {
+        if (document is null) return;
+        var previous = document.FilePath;
+        try
+        {
+            var name = BomDocument.ValidateName(requestedName);
+            var extension = BomDocument.FormatOf(name);
+            if (previous is not null && extension is { } format && format != document.Format)
+                throw new InvalidDataException("형식을 바꾸려면 다른 이름으로 저장을 사용해 주세요.");
+
+            var stem = extension is null ? name : Path.GetFileNameWithoutExtension(name);
+            if (previous is null) draftName = BomDocument.ValidateName(stem);
+            else document.Rename(stem);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            Status.Text = $"이름을 바꿀 수 없습니다 · {ex.Message}";
+            return;
+        }
+
+        RefreshDocumentName();
+        UpdateStatus();
+        if (!string.Equals(previous, document.FilePath, StringComparison.Ordinal))
+        {
+            Status.Text = $"파일 이름 변경됨 · {DocumentNameBox.Text}";
+            RefreshFileList("이름을 바꿨지만 파일 목록을 새로 고칠 수 없습니다");
+        }
     }
 
     private void RebuildColumns()
@@ -222,7 +279,7 @@ public partial class MainWindow : Window
                 Title = "BOM 저장", Filter = "CSV 파일 (*.csv)|*.csv|JSON 파일 (*.json)|*.json",
                 FilterIndex = document.Format == BomFormat.Json ? 2 : 1,
                 AddExtension = false, OverwritePrompt = false,
-                InitialDirectory = folder ?? "", FileName = path is null ? "bom" : Path.GetFileName(path),
+                InitialDirectory = folder ?? "", FileName = path is null ? draftName : Path.GetFileName(path),
             };
             if (dialog.ShowDialog(this) != true) return false;
             var format = dialog.FilterIndex == 2 ? BomFormat.Json : BomFormat.Csv;
@@ -283,17 +340,18 @@ public partial class MainWindow : Window
                         row.Set(column, BomCell.FromText(row[column]));
         }
         savedRevision = revision;
+        RefreshDocumentName();
         UpdateStatus();
         Status.Text = $"저장됨 · {rows.Count}행";
-        if (pathChanged && folder is not null)
-        {
-            try { ShowFiles(ListFiles(new DirectoryInfo(folder))); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                ShowError("저장했지만 파일 목록을 새로 고칠 수 없습니다", ex);
-            }
-        }
+        if (pathChanged) RefreshFileList("저장했지만 파일 목록을 새로 고칠 수 없습니다");
         return true;
+    }
+
+    private void RefreshFileList(string errorHeading)
+    {
+        if (folder is null) return;
+        try { ShowFiles(ListFiles(new DirectoryInfo(folder))); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ShowError(errorHeading, ex); }
     }
 
     private bool CommitEdit() => Sheet.CommitEdit(DataGridEditingUnit.Cell, true)
@@ -305,7 +363,7 @@ public partial class MainWindow : Window
     {
         if (document is null || !CommitEdit()) return;
         var path = document.FilePath;
-        var title = path is null ? "새 BOM" : Path.GetFileNameWithoutExtension(path);
+        var title = path is null ? draftName : Path.GetFileNameWithoutExtension(path);
         var directory = path is null ? folder : Path.GetDirectoryName(path);
         var widths = Sheet.Columns.Select(column => column.ActualWidth).ToArray();
         var snapshot = rows.Select(row => Array.ConvertAll(row.Values, cell => cell.Text)).ToArray();
@@ -454,7 +512,7 @@ public partial class MainWindow : Window
             case Key.S: SaveDocument(); break;
             case Key.P: OpenPrint(); break;
             case Key.V when Sheet.IsKeyboardFocusWithin && !editingCell: Paste(); break;
-            case Key.Z when !editingCell: Undo(); break;
+            case Key.Z when !editingCell && !DocumentNameBox.IsKeyboardFocusWithin: Undo(); break;
             default: return;
         }
         e.Handled = true;
@@ -462,8 +520,7 @@ public partial class MainWindow : Window
 
     private void UpdateStatus()
     {
-        var name = document?.FilePath is { } file ? Path.GetFileName(file) : "새 BOM";
-        DocumentLabel.Text = document is null ? "BOM Editor" : name + (IsDirty ? " *" : "");
+        DocumentChangedMark.Visibility = IsDirty ? Visibility.Visible : Visibility.Collapsed;
         UndoButton.IsEnabled = undo.Count > 0;
         Status.Text = document is null ? "" : $"{rows.Count}행 · {document.Headers.Length}열";
     }

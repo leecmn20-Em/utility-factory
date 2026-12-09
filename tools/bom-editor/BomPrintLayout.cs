@@ -16,12 +16,15 @@ internal sealed class BomPrintLayout
 {
     private const double DipsPerPoint = 96.0 / 72.0;
     private const double Padding = 5;
+    private const double DetailIndent = 16;
     private const double LineHeight = 15;
     private const double TitleHeight = 30;
     private const double FooterHeight = 20;
     private static readonly XSolidBrush TableHeader = new(XColor.FromArgb(231, 236, 244));
     private static readonly XSolidBrush AlternateRow = new(XColor.FromArgb(247, 249, 252));
     private static readonly XSolidBrush TextBrush = new(XColor.FromArgb(26, 33, 47));
+    private static readonly XSolidBrush DetailGutter = new(XColor.FromArgb(226, 236, 249));
+    private static readonly XSolidBrush DetailMarker = new(XColor.FromArgb(83, 119, 171));
     private static readonly XPen Rule = new(XColor.FromArgb(186, 197, 212), 0.5);
     private readonly XFont bodyFont = new("Malgun Gothic", 9);
     private readonly XFont headerFont = new("Malgun Gothic", 9, XFontStyleEx.Bold);
@@ -30,6 +33,7 @@ internal sealed class BomPrintLayout
     private readonly string title;
     private readonly double[] widths;
     private readonly double tableWidth;
+    private readonly double detailIndent;
     private readonly string[][] headers;
     private readonly int headerLines;
     private readonly List<List<RowSlice>> pages = [[]];
@@ -55,6 +59,7 @@ internal sealed class BomPrintLayout
         var scale = fitWidth && totalWidth > 0 ? availableWidth / totalWidth : 1;
         widths = tableColumns.Select(column => column.Width * scale).ToArray();
         tableWidth = widths.Length == 0 ? availableWidth : widths.Sum();
+        detailIndent = Math.Min(DetailIndent, tableWidth / 5);
         if (widths.Any(width => width < 21))
             throw new InvalidOperationException("일부 열이 너무 좁습니다. 가로 용지를 쓰거나 표시할 열을 줄여 주세요.");
 
@@ -87,8 +92,9 @@ internal sealed class BomPrintLayout
                 foreach (var detail in visibleDetails)
                 {
                     var label = detail.Header.ReplaceLineEndings(" ");
-                    var lines = Wrap($"{label}: {row[detail.Index]}", tableWidth - 2 * Padding, bodyFont, measure);
-                    var continued = Wrap($"{itemName} · {label} 계속", tableWidth - 2 * Padding, headerFont, measure)[0];
+                    var lineWidth = tableWidth - 2 * Padding - detailIndent;
+                    var lines = Wrap($"{label}: {row[detail.Index]}", lineWidth, bodyFont, measure);
+                    var continued = Wrap($"{itemName} · {label} 계속", lineWidth, headerFont, measure)[0];
                     AppendRow([lines], fullWidth: true, continued, itemPage);
                     itemPage = pages.Count;
                 }
@@ -109,7 +115,7 @@ internal sealed class BomPrintLayout
                 }
                 var labelLines = label is null ? 0 : 1;
                 var count = Math.Min(lineCount - start, (int)((remainingHeight - 2 * Padding) / LineHeight) - labelLines);
-                pages[^1].Add(new(cells, start, count, rowNumber % 2 != 0, fullWidth, label));
+                pages[^1].Add(new(cells, start, count, rowNumber % 2 != 0, fullWidth, label, IsDetail: continued is not null));
                 remainingHeight -= RowHeight(count + labelLines);
                 start += count;
             }
@@ -193,9 +199,15 @@ internal sealed class BomPrintLayout
                 graphics.DrawRectangle(Rule, fill, cell);
                 var state = graphics.Save();
                 graphics.IntersectClip(cell);
+                var indent = row.IsDetail ? detailIndent : 0;
+                if (row.IsDetail)
+                {
+                    graphics.DrawRectangle(DetailGutter, x + 0.5, y + 0.5, indent - 0.5, height - 1);
+                    graphics.DrawRectangle(DetailMarker, x + indent / 2 - 1, y + Padding, 2, height - 2 * Padding);
+                }
                 if (row.Label is not null)
                 {
-                    var heading = new XRect(x + Padding, y + Padding, cell.Width - 2 * Padding, LineHeight);
+                    var heading = new XRect(x + Padding + indent, y + Padding, cell.Width - 2 * Padding - indent, LineHeight);
                     graphics.DrawString(row.Label, headerFont, TextBrush, heading, XStringFormats.TopLeft);
                 }
                 var lines = row.Cells[column];
@@ -203,7 +215,7 @@ internal sealed class BomPrintLayout
                 {
                     var value = lines[row.Start + line];
                     if (value.Length == 0) continue;
-                    var box = new XRect(x + Padding, y + Padding + (line + labelLines) * LineHeight, cell.Width - 2 * Padding, LineHeight);
+                    var box = new XRect(x + Padding + indent, y + Padding + (line + labelLines) * LineHeight, cell.Width - 2 * Padding - indent, LineHeight);
                     graphics.DrawString(value, font, TextBrush, box, XStringFormats.TopLeft);
                 }
                 graphics.Restore(state);
@@ -299,7 +311,8 @@ internal sealed class BomPrintLayout
 
     public DocumentPaginator CreatePaginator(Size paper, Rect printable) => new Paginator(this, paper, printable);
 
-    private sealed record RowSlice(string[][] Cells, int Start, int Count, bool Alternate, bool FullWidth = false, string? Label = null);
+    private sealed record RowSlice(string[][] Cells, int Start, int Count, bool Alternate, bool FullWidth = false,
+        string? Label = null, bool IsDetail = false);
 
     private sealed class Paginator(BomPrintLayout layout, Size paper, Rect printable) : DocumentPaginator
     {

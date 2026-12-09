@@ -66,8 +66,16 @@
                     <Button Content="선택 행 삭제" Click="DeleteRows" />
                     <Button x:Name="UndoButton" Content="실행 취소" Click="UndoClicked" ToolTip="Ctrl+Z" IsEnabled="False" />
                 </WrapPanel>
-                <TextBlock x:Name="DocumentLabel" Text="BOM Editor" FontSize="20" FontWeight="SemiBold"
+                <TextBlock x:Name="DocumentLabel" DockPanel.Dock="Left" Text="BOM Editor" FontSize="20" FontWeight="SemiBold"
                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <DockPanel x:Name="DocumentNamePanel" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed">
+                    <TextBlock x:Name="DocumentChangedMark" DockPanel.Dock="Right" Text="*" Margin="5,0,0,0"
+                               VerticalAlignment="Center" Foreground="#596682" AutomationProperties.Name="저장하지 않은 변경 사항" />
+                    <TextBox x:Name="DocumentNameBox" FontSize="20" FontWeight="SemiBold" Padding="6,1"
+                             BorderBrush="#DDE2EB" Background="White" KeyDown="DocumentNameKeyDown"
+                             LostKeyboardFocus="ResetUnconfirmedName" AutomationProperties.Name="BOM 파일 이름"
+                             ToolTip="이름 편집 · Enter 적용 · Esc 취소" />
+                </DockPanel>
             </DockPanel>
             <TextBlock x:Name="EmptyMessage" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center"
                        Text="폴더에서 CSV 또는 JSON 파일을 선택하거나 새 BOM을 만드세요." Foreground="#556077"
