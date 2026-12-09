@@ -36,6 +36,7 @@
                 <Button Content="새 BOM" Click="NewDocument" ToolTip="Ctrl+N" />
                 <Button x:Name="SaveButton" Content="저장" Click="SaveClicked" ToolTip="Ctrl+S" IsEnabled="False" />
                 <Button x:Name="SaveAsButton" Content="다른 이름으로 저장" Click="SaveAsClicked" IsEnabled="False" />
+                <Button x:Name="PrintButton" Content="인쇄 · 내보내기" Click="PrintClicked" ToolTip="Ctrl+P" IsEnabled="False" />
             </WrapPanel>
         </Border>
 

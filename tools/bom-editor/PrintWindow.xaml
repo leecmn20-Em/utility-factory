@@ -1,0 +1,93 @@
+<Window x:Class="BomEditor.PrintWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="인쇄 · 내보내기" Width="1120" Height="780" MinWidth="790" MinHeight="520"
+        WindowStartupLocation="CenterOwner" FontFamily="Segoe UI, Malgun Gothic" FontSize="13"
+        Background="White" Foreground="#202533" Loaded="WindowLoaded" Closed="WindowClosed">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Padding" Value="12,4" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="280" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <Border BorderBrush="#DDE2EB" BorderThickness="0,0,1,0" Background="#F7F8FA" Padding="18,14">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Text="용지 설정" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
+                    <TextBlock Text="A4 방향" Margin="0,0,0,5" />
+                    <ComboBox x:Name="OrientationBox" SelectedIndex="0" SelectionChanged="SettingsChanged"
+                              MinHeight="28" AutomationProperties.Name="A4 용지 방향">
+                        <ComboBoxItem Content="세로" />
+                        <ComboBoxItem Content="가로" />
+                    </ComboBox>
+                    <DockPanel Margin="0,13,0,2">
+                        <TextBlock DockPanel.Dock="Right" Foreground="#495670"
+                                   Text="{Binding Value, ElementName=MarginSlider, StringFormat={}{0:0} mm}" />
+                        <TextBlock Text="여백" />
+                    </DockPanel>
+                    <Slider x:Name="MarginSlider" Minimum="5" Maximum="30" Value="12" TickFrequency="1"
+                            IsSnapToTickEnabled="True" ValueChanged="SettingsChanged" AutomationProperties.Name="여백(mm)" />
+                    <CheckBox x:Name="FitWidthBox" Content="용지 너비에 맞춤" IsChecked="True" Margin="0,7,0,18"
+                              Checked="SettingsChanged" Unchecked="SettingsChanged" />
+                    <TextBlock Text="출력할 열" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,7" />
+                </StackPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl x:Name="ColumnList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Padding="0,7" BorderThickness="0,0,0,1" BorderBrush="#DDE2EB">
+                                    <DockPanel>
+                                        <CheckBox DockPanel.Dock="Top" Content="{Binding Header}" ToolTip="{Binding Header}"
+                                                  IsChecked="{Binding Visible}" VerticalContentAlignment="Center" />
+                                        <TextBlock DockPanel.Dock="Right" MinWidth="46" TextAlignment="Right" Foreground="#495670"
+                                                   Text="{Binding Width, StringFormat={}{0:0} pt}" Margin="5,3,0,0" />
+                                        <Slider Minimum="28" Maximum="600" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                Value="{Binding Width}" IsEnabled="{Binding Visible}" Margin="19,2,0,0"
+                                                AutomationProperties.Name="{Binding Header, StringFormat={}{0} 열 너비}" />
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Column="1" Background="#E9EDF3">
+            <Image x:Name="PreviewImage" Stretch="Uniform" Margin="26" AutomationProperties.Name="인쇄 미리보기" />
+            <TextBlock x:Name="PreviewMessage" TextWrapping="Wrap" TextAlignment="Center" Margin="28"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="15" Foreground="#495670" />
+        </Grid>
+
+        <Border Grid.Row="1" Grid.ColumnSpan="2" BorderBrush="#DDE2EB" BorderThickness="0,1,0,0" Padding="14,9">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                    <Button x:Name="PreviousButton" Content="이전" Click="PreviousPage" IsEnabled="False" />
+                    <TextBlock x:Name="PageLabel" MinWidth="64" VerticalAlignment="Center" TextAlignment="Center" />
+                    <Button x:Name="NextButton" Content="다음" Click="NextPage" IsEnabled="False" />
+                </StackPanel>
+                <WrapPanel x:Name="OutputButtons" DockPanel.Dock="Right" HorizontalAlignment="Right" IsEnabled="False">
+                    <Button Content="PDF 저장" Tag=".pdf" Click="Export" />
+                    <Button Content="PNG 저장" Tag=".png" Click="Export" />
+                    <Button Content="JPG 저장" Tag=".jpg" Click="Export" />
+                    <Button Content="TXT 저장" Tag=".txt" Click="Export" />
+                    <Button Content="인쇄" Click="Print" Margin="4,0,0,0" />
+                </WrapPanel>
+                <TextBlock x:Name="OutputStatus" VerticalAlignment="Center" Foreground="#495670"
+                           Margin="8,0" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>
