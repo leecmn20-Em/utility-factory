@@ -109,6 +109,22 @@ try
     File.WriteAllText(templatePath, "[]");
     Expect<InvalidDataException>(() => BomTemplates.Save(folder.FullName, "추가", ["품번"], overwrite: false), "unrecognized template file is preserved");
     Check(File.ReadAllText(templatePath) == "[]", "malformed template bytes remain intact");
+
+    var renamed = Path.Combine(folder.FullName, "조립.v2.csv");
+    var source = BomDocument.Open(newPath);
+    var beforeRename = File.ReadAllBytes(newPath);
+    source.Rename("조립.v2");
+    Check(source.FilePath == renamed && !File.Exists(newPath) && File.ReadAllBytes(renamed).SequenceEqual(beforeRename),
+        "renaming moves the original bytes and updates the active path");
+    Expect<IOException>(() => source.Rename("assembly"), "rename cannot replace another BOM");
+    Expect<InvalidDataException>(() => source.Rename("../outside"), "rename cannot point outside the BOM folder");
+    source.Rename("조립.V2");
+    var caseAdjusted = Path.Combine(folder.FullName, "조립.V2.csv");
+    Check(source.FilePath == caseAdjusted && folder.EnumerateFiles().Any(file => file.Name == "조립.V2.csv"), "case-only rename applies on Windows");
+    source.Rows[0][3] = BomCell.FromText("수정 뒤 저장");
+    source.Save(caseAdjusted, source.Rows);
+    Check(BomDocument.Open(caseAdjusted).Rows[0][3].Text == "수정 뒤 저장", "document stays editable after rename");
+    Expect<InvalidDataException>(() => BomDocument.Open(converted).Rename(".bom-templates"), "rename cannot replace the template store");
     Console.WriteLine("BOM Editor CSV, JSON and conversion checks passed.");
 }
 finally
