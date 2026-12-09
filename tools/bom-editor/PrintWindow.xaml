@@ -51,10 +51,13 @@
                                     <DockPanel>
                                         <CheckBox DockPanel.Dock="Top" Content="{Binding Header}" ToolTip="{Binding Header}"
                                                   IsChecked="{Binding Visible}" VerticalContentAlignment="Center" />
+                                        <CheckBox DockPanel.Dock="Bottom" Content="품목 아래에 표시" Margin="19,5,0,0"
+                                                  IsChecked="{Binding Below}" IsEnabled="{Binding Visible}" />
                                         <TextBlock DockPanel.Dock="Right" MinWidth="46" TextAlignment="Right" Foreground="#495670"
-                                                   Text="{Binding Width, StringFormat={}{0:0} pt}" Margin="5,3,0,0" />
+                                                   Text="{Binding Width, StringFormat={}{0:0} pt}" Margin="5,3,0,0"
+                                                   IsEnabled="{Binding WidthEnabled}" />
                                         <Slider Minimum="28" Maximum="600" TickFrequency="1" IsSnapToTickEnabled="True"
-                                                Value="{Binding Width}" IsEnabled="{Binding Visible}" Margin="19,2,0,0"
+                                                Value="{Binding Width}" IsEnabled="{Binding WidthEnabled}" Margin="19,2,0,0"
                                                 AutomationProperties.Name="{Binding Header, StringFormat={}{0} 열 너비}" />
                                     </DockPanel>
                                 </Border>
@@ -78,12 +81,14 @@
                     <TextBlock x:Name="PageLabel" MinWidth="64" VerticalAlignment="Center" TextAlignment="Center" />
                     <Button x:Name="NextButton" Content="다음" Click="NextPage" IsEnabled="False" />
                 </StackPanel>
-                <WrapPanel x:Name="OutputButtons" DockPanel.Dock="Right" HorizontalAlignment="Right" IsEnabled="False">
-                    <Button Content="PDF 저장" Tag=".pdf" Click="Export" />
-                    <Button Content="PNG 저장" Tag=".png" Click="Export" />
-                    <Button Content="JPG 저장" Tag=".jpg" Click="Export" />
-                    <Button Content="TXT 저장" Tag=".txt" Click="Export" />
-                    <Button Content="인쇄" Click="Print" Margin="4,0,0,0" />
+                <WrapPanel DockPanel.Dock="Right" HorizontalAlignment="Right">
+                    <StackPanel x:Name="PageExportButtons" Orientation="Horizontal" IsEnabled="False">
+                        <Button Content="PDF 저장" Tag=".pdf" Click="Export" />
+                        <Button Content="PNG 저장" Tag=".png" Click="Export" />
+                        <Button Content="JPG 저장" Tag=".jpg" Click="Export" />
+                        <Button Content="인쇄" Click="Print" />
+                    </StackPanel>
+                    <Button x:Name="TextExportButton" Content="TXT 저장" Tag=".txt" Click="Export" IsEnabled="False" />
                 </WrapPanel>
                 <TextBlock x:Name="OutputStatus" VerticalAlignment="Center" Foreground="#495670"
                            Margin="8,0" TextTrimming="CharacterEllipsis" />

@@ -10,7 +10,7 @@ using PdfSharp.Pdf;
 
 namespace BomEditor;
 
-internal sealed record PrintColumn(int Index, string Header, double Width);
+internal sealed record PrintColumn(int Index, string Header, double Width, bool Below = false);
 
 internal sealed class BomPrintLayout
 {
@@ -29,6 +29,7 @@ internal sealed class BomPrintLayout
     private readonly double margin;
     private readonly string title;
     private readonly double[] widths;
+    private readonly double tableWidth;
     private readonly string[][] headers;
     private readonly int headerLines;
     private readonly List<List<RowSlice>> pages = [[]];
@@ -45,39 +46,73 @@ internal sealed class BomPrintLayout
         Paper = landscape ? new(841.89, 595.28) : new(595.28, 841.89);
         margin = marginMm * 72 / 25.4;
         var availableWidth = Paper.Width - 2 * margin;
-        var totalWidth = columns.Sum(column => column.Width);
+        var tableColumns = columns.Where(column => !column.Below).ToArray();
+        var detailColumns = columns.Where(column => column.Below).ToArray();
+        var totalWidth = tableColumns.Sum(column => column.Width);
         if (!fitWidth && totalWidth > availableWidth)
             throw new InvalidOperationException("표가 용지보다 넓습니다. 너비 맞춤을 켜거나 열 너비를 줄여 주세요.");
 
-        var scale = fitWidth ? availableWidth / totalWidth : 1;
-        widths = columns.Select(column => column.Width * scale).ToArray();
-        if (widths.Min() < 21)
+        var scale = fitWidth && totalWidth > 0 ? availableWidth / totalWidth : 1;
+        widths = tableColumns.Select(column => column.Width * scale).ToArray();
+        tableWidth = widths.Length == 0 ? availableWidth : widths.Sum();
+        if (widths.Any(width => width < 21))
             throw new InvalidOperationException("일부 열이 너무 좁습니다. 가로 용지를 쓰거나 표시할 열을 줄여 주세요.");
 
         using var measure = XGraphics.CreateMeasureContext(Paper, XGraphicsUnit.Point, XPageDirection.Downwards);
         this.title = Wrap(title, availableWidth, titleFont, measure)[0];
-        headers = columns.Select((column, index) => Wrap(column.Header, widths[index] - 2 * Padding, headerFont, measure)).ToArray();
-        headerLines = headers.Max(lines => lines.Length);
-        var rowArea = Paper.Height - 2 * margin - TitleHeight - FooterHeight - RowHeight(headerLines);
-        if (rowArea < RowHeight(1)) throw new InvalidOperationException("열 제목이 너무 높습니다. 열 너비를 늘려 주세요.");
+        headers = tableColumns.Select((column, index) => Wrap(column.Header, widths[index] - 2 * Padding, headerFont, measure)).ToArray();
+        headerLines = headers.Length == 0 ? 0 : headers.Max(lines => lines.Length);
+        var rowArea = Paper.Height - 2 * margin - TitleHeight - FooterHeight - (headerLines == 0 ? 0 : RowHeight(headerLines));
+        if (rowArea < RowHeight(detailColumns.Length == 0 ? 1 : 2))
+            throw new InvalidOperationException("열 제목이 너무 높습니다. 열 너비를 늘려 주세요.");
 
         var remainingHeight = rowArea;
         var rowNumber = 0;
         foreach (var row in rows)
         {
-            var cells = columns.Select((column, index) => Wrap(row[column.Index], widths[index] - 2 * Padding, bodyFont, measure)).ToArray();
-            var lineCount = cells.Max(lines => lines.Length);
-            if (RowHeight(lineCount) <= rowArea && RowHeight(lineCount) > remainingHeight) StartPage();
+            var itemName = $"품목 {rowNumber + 1}";
+            var cells = tableColumns.Length == 0 ? [[itemName]] : tableColumns.Select((column, index) =>
+                Wrap(row[column.Index], widths[index] - 2 * Padding, bodyFont, measure)).ToArray();
+            var visibleDetails = detailColumns.Where(column => !string.IsNullOrWhiteSpace(row[column.Index])).ToArray();
+            var groupStartHeight = RowHeight(cells.Max(lines => lines.Length)) + (visibleDetails.Length > 0 ? RowHeight(1) : 0);
+            if (groupStartHeight <= rowArea && groupStartHeight > remainingHeight) StartPage();
 
-            for (var start = 0; start < lineCount;)
+            var itemPage = pages.Count;
+            AppendRow(cells, fullWidth: tableColumns.Length == 0);
+            if (visibleDetails.Length > 0)
             {
-                if (remainingHeight < RowHeight(1)) StartPage();
-                var count = Math.Min(lineCount - start, (int)((remainingHeight - 2 * Padding) / LineHeight));
-                pages[^1].Add(new(cells, start, count, rowNumber % 2 != 0));
-                remainingHeight -= RowHeight(count);
-                start += count;
+                var first = tableColumns.FirstOrDefault(column => column.Header == "품번") ?? tableColumns.FirstOrDefault();
+                if (first is not null && !string.IsNullOrWhiteSpace(row[first.Index]))
+                    itemName += $" · {Wrap(row[first.Index], Math.Max(21, tableWidth / 3), headerFont, measure)[0]}";
+                foreach (var detail in visibleDetails)
+                {
+                    var label = detail.Header.ReplaceLineEndings(" ");
+                    var lines = Wrap($"{label}: {row[detail.Index]}", tableWidth - 2 * Padding, bodyFont, measure);
+                    var continued = Wrap($"{itemName} · {label} 계속", tableWidth - 2 * Padding, headerFont, measure)[0];
+                    AppendRow([lines], fullWidth: true, continued, itemPage);
+                    itemPage = pages.Count;
+                }
             }
             rowNumber++;
+        }
+
+        void AppendRow(string[][] cells, bool fullWidth, string? continued = null, int itemPage = 0)
+        {
+            var lineCount = cells.Max(lines => lines.Length);
+            for (var start = 0; start < lineCount;)
+            {
+                var label = start > 0 || pages.Count != itemPage ? continued : null;
+                if (remainingHeight < RowHeight(label is null ? 1 : 2))
+                {
+                    StartPage();
+                    label = continued;
+                }
+                var labelLines = label is null ? 0 : 1;
+                var count = Math.Min(lineCount - start, (int)((remainingHeight - 2 * Padding) / LineHeight) - labelLines);
+                pages[^1].Add(new(cells, start, count, rowNumber % 2 != 0, fullWidth, label));
+                remainingHeight -= RowHeight(count + labelLines);
+                start += count;
+            }
         }
 
         void StartPage()
@@ -141,7 +176,7 @@ internal sealed class BomPrintLayout
         var titleBox = new XRect(margin, margin, contentWidth, TitleHeight);
         graphics.DrawString(title, titleFont, TextBrush, titleBox, XStringFormats.TopLeft);
         var y = margin + TitleHeight;
-        DrawRow(new(headers, 0, headerLines, false), headerFont, TableHeader);
+        if (headerLines > 0) DrawRow(new(headers, 0, headerLines, false), headerFont, TableHeader);
         foreach (var row in pages[pageIndex]) DrawRow(row, bodyFont, row.Alternate ? AlternateRow : XBrushes.White);
 
         var footer = new XRect(margin, Paper.Height - margin - FooterHeight + 4, contentWidth, FooterHeight - 4);
@@ -149,20 +184,26 @@ internal sealed class BomPrintLayout
 
         void DrawRow(RowSlice row, XFont font, XBrush fill)
         {
-            var height = RowHeight(row.Count);
+            var labelLines = row.Label is null ? 0 : 1;
+            var height = RowHeight(row.Count + labelLines);
             var x = margin;
-            for (var column = 0; column < widths.Length; column++)
+            for (var column = 0; column < row.Cells.Length; column++)
             {
-                var cell = new XRect(x, y, widths[column], height);
+                var cell = new XRect(x, y, row.FullWidth ? tableWidth : widths[column], height);
                 graphics.DrawRectangle(Rule, fill, cell);
                 var state = graphics.Save();
                 graphics.IntersectClip(cell);
+                if (row.Label is not null)
+                {
+                    var heading = new XRect(x + Padding, y + Padding, cell.Width - 2 * Padding, LineHeight);
+                    graphics.DrawString(row.Label, headerFont, TextBrush, heading, XStringFormats.TopLeft);
+                }
                 var lines = row.Cells[column];
                 for (var line = 0; line < row.Count && row.Start + line < lines.Length; line++)
                 {
                     var value = lines[row.Start + line];
                     if (value.Length == 0) continue;
-                    var box = new XRect(x + Padding, y + Padding + line * LineHeight, cell.Width - 2 * Padding, LineHeight);
+                    var box = new XRect(x + Padding, y + Padding + (line + labelLines) * LineHeight, cell.Width - 2 * Padding, LineHeight);
                     graphics.DrawString(value, font, TextBrush, box, XStringFormats.TopLeft);
                 }
                 graphics.Restore(state);
@@ -204,63 +245,29 @@ internal sealed class BomPrintLayout
         pdf.Save(temporary);
     });
 
-    public void SaveText(string path, bool overwrite) => WriteFile(path, overwrite, temporary =>
+    public static void SaveText(string path, IReadOnlyList<PrintColumn> columns, IEnumerable<string[]> rows, bool overwrite) =>
+        WriteFile(path, overwrite, temporary =>
     {
-        var textWidths = widths.Select(width => (int)Math.Ceiling((width - 2 * Padding) / 5)).ToArray();
-        var header = new RowSlice(headers, 0, headerLines, false);
-        foreach (var row in pages.SelectMany(page => page).Prepend(header))
-            for (var column = 0; column < widths.Length; column++)
-                foreach (var line in row.Cells[column].Skip(row.Start).Take(row.Count))
-                    textWidths[column] = Math.Max(textWidths[column], TextWidth(line));
-
         using var writer = new StreamWriter(temporary, false, new UTF8Encoding(true));
-        var separator = "+" + string.Join("+", textWidths.Select(width => new string('-', width + 2))) + "+";
-        for (var index = 0; index < PageCount; index++)
+        var first = true;
+        foreach (var row in rows)
         {
-            if (index > 0) writer.WriteLine();
-            writer.WriteLine($"{title}  [{index + 1} / {PageCount}]");
-            writer.WriteLine(separator);
-            WriteRow(header);
-            writer.WriteLine(separator);
-            foreach (var row in pages[index])
+            if (!first) writer.WriteLine();
+            first = false;
+            foreach (var column in columns)
             {
-                WriteRow(row);
-                writer.WriteLine(separator);
-            }
-        }
-
-        void WriteRow(RowSlice row)
-        {
-            for (var line = 0; line < row.Count; line++)
-            {
-                writer.Write('|');
-                for (var column = 0; column < textWidths.Length; column++)
+                var value = row[column.Index];
+                writer.Write(column.Header.ReplaceLineEndings(" "));
+                writer.Write(':');
+                if (value.Length > 0)
                 {
-                    var lines = row.Cells[column];
-                    var value = row.Start + line < lines.Length ? lines[row.Start + line] : "";
                     writer.Write(' ');
-                    writer.Write(value);
-                    writer.Write(new string(' ', textWidths[column] - TextWidth(value) + 1));
-                    writer.Write('|');
+                    writer.Write(value.ReplaceLineEndings(writer.NewLine + "  "));
                 }
                 writer.WriteLine();
             }
         }
     });
-
-    private static int TextWidth(string text)
-    {
-        var width = 0;
-        foreach (var rune in text.EnumerateRunes())
-        {
-            if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark or UnicodeCategory.Format)
-                continue;
-            width += rune.Value is >= 0x1100 and <= 0x115F or >= 0x2E80 and <= 0xA4CF or >= 0xAC00 and <= 0xD7A3
-                or >= 0xF900 and <= 0xFAFF or >= 0xFE30 and <= 0xFE6F or >= 0xFF01 and <= 0xFF60
-                or >= 0x1F300 and <= 0x1FAFF or >= 0x20000 and <= 0x3FFFD ? 2 : 1;
-        }
-        return width;
-    }
 
     public string[] OutputImagePaths(string path)
     {
@@ -292,7 +299,7 @@ internal sealed class BomPrintLayout
 
     public DocumentPaginator CreatePaginator(Size paper, Rect printable) => new Paginator(this, paper, printable);
 
-    private sealed record RowSlice(string[][] Cells, int Start, int Count, bool Alternate);
+    private sealed record RowSlice(string[][] Cells, int Start, int Count, bool Alternate, bool FullWidth = false, string? Label = null);
 
     private sealed class Paginator(BomPrintLayout layout, Size paper, Rect printable) : DocumentPaginator
     {

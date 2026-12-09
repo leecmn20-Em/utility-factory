@@ -47,15 +47,15 @@ public partial class PrintWindow : Window
     private void RefreshPreview()
     {
         refresh.Stop();
+        var visible = VisibleColumns();
+        TextExportButton.IsEnabled = visible.Length > 0;
         try
         {
-            var visible = columns.Where(column => column.Visible)
-                .Select(column => new PrintColumn(column.Index, column.Header, column.Width)).ToArray();
             layout = new(title, visible, rows, OrientationBox.SelectedIndex == 1, MarginSlider.Value,
                 FitWidthBox.IsChecked == true);
             pageIndex = Math.Min(pageIndex, layout.PageCount - 1);
             PreviewMessage.Visibility = Visibility.Collapsed;
-            OutputButtons.IsEnabled = true;
+            PageExportButtons.IsEnabled = true;
             ShowPage();
         }
         catch (Exception ex)
@@ -64,10 +64,13 @@ public partial class PrintWindow : Window
             PreviewImage.Source = null;
             PreviewMessage.Text = ex.Message;
             PreviewMessage.Visibility = Visibility.Visible;
-            OutputButtons.IsEnabled = PreviousButton.IsEnabled = NextButton.IsEnabled = false;
+            PageExportButtons.IsEnabled = PreviousButton.IsEnabled = NextButton.IsEnabled = false;
             PageLabel.Text = "";
         }
     }
+
+    private PrintColumn[] VisibleColumns() => columns.Where(column => column.Visible)
+        .Select(column => new PrintColumn(column.Index, column.Header, column.Width, column.Below)).ToArray();
 
     private void ShowPage()
     {
@@ -94,8 +97,12 @@ public partial class PrintWindow : Window
 
     private void Export(object sender, RoutedEventArgs e)
     {
-        if (refresh.IsEnabled) RefreshPreview();
-        if (layout is not { } current || sender is not Button { Tag: string extension }) return;
+        if (sender is not Button { Tag: string extension }) return;
+        var isText = extension == ".txt";
+        if (!isText && refresh.IsEnabled) RefreshPreview();
+        var current = layout;
+        var textColumns = isText ? VisibleColumns() : [];
+        if (isText ? textColumns.Length == 0 : current is null) return;
 
         var format = extension[1..].ToUpperInvariant();
         var dialog = new SaveFileDialog
@@ -107,18 +114,18 @@ public partial class PrintWindow : Window
         var path = dialog.FileName.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
             ? dialog.FileName : dialog.FileName + extension;
         var images = extension is ".jpg" or ".png";
-        var paths = images ? current.OutputImagePaths(path) : [path];
+        var paths = images ? current!.OutputImagePaths(path) : [path];
         var existing = paths.Where(File.Exists).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (existing.Count > 0 && MessageBox.Show(this, $"이미 있는 파일 {existing.Count}개를 덮어쓸까요?", "파일 바꾸기",
             MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
 
         Perform(() =>
         {
-            if (extension == ".pdf") current.SavePdf(path, existing.Contains(path));
-            else if (extension == ".txt") current.SaveText(path, existing.Contains(path));
+            if (isText) BomPrintLayout.SaveText(path, textColumns, rows, existing.Contains(path));
+            else if (extension == ".pdf") current!.SavePdf(path, existing.Contains(path));
             else
                 for (var index = 0; index < paths.Length; index++)
-                    current.SaveImage(index, paths[index], extension == ".jpg", existing.Contains(paths[index]));
+                    current!.SaveImage(index, paths[index], extension == ".jpg", existing.Contains(paths[index]));
             OutputStatus.Text = $"{format} {paths.Length}개 저장됨";
         });
     }
@@ -159,6 +166,7 @@ public partial class PrintWindow : Window
     private sealed class ColumnChoice(int index, string header, double width) : INotifyPropertyChanged
     {
         private bool visible = true;
+        private bool below;
         private double requestedWidth = width;
         public int Index { get; } = index;
         public string Header { get; } = header;
@@ -172,6 +180,21 @@ public partial class PrintWindow : Window
                 if (visible == value) return;
                 visible = value;
                 PropertyChanged?.Invoke(this, new(nameof(Visible)));
+                PropertyChanged?.Invoke(this, new(nameof(WidthEnabled)));
+            }
+        }
+
+        public bool WidthEnabled => Visible && !Below;
+
+        public bool Below
+        {
+            get => below;
+            set
+            {
+                if (below == value) return;
+                below = value;
+                PropertyChanged?.Invoke(this, new(nameof(Below)));
+                PropertyChanged?.Invoke(this, new(nameof(WidthEnabled)));
             }
         }
 
